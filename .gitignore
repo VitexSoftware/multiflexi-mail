@@ -3,3 +3,12 @@
 /.phpunit.cache/
 /.phpunit.result.cache
 /nbproject/private/
+
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/multiflexi-mail-ui.substvars
+debian/multiflexi-mail-ui/
+debian/multiflexi-mail.substvars
+debian/multiflexi-mail/
+nbproject/

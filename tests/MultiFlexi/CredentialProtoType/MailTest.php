@@ -45,19 +45,6 @@ class MailTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string, 1: \MultiFlexi\CredentialState}>
-     */
-    public static function offlineDsnProvider(): array
-    {
-        return [
-            'empty' => ['', \MultiFlexi\CredentialState::Misconfigured],
-            'unparsable' => ['not a dsn', \MultiFlexi\CredentialState::Misconfigured],
-            'sendmail' => ['sendmail://default', \MultiFlexi\CredentialState::Available],
-            'ip literal' => ['smtp://192.0.2.1:25', \MultiFlexi\CredentialState::Available],
-        ];
-    }
-
-    /**
      * The check must stay offline: it never opens a connection to the mail
      * server (Redmine spoje#20887), so these cases need no network at all.
      *
@@ -72,10 +59,40 @@ class MailTest extends TestCase
         $this->assertSame($expected, $mail->checkAvailability()->state);
     }
 
+    /**
+     * @return array<string, array{0: string, 1: \MultiFlexi\CredentialState}>
+     */
+    public static function offlineDsnProvider(): iterable
+    {
+        return [
+            'empty' => ['', \MultiFlexi\CredentialState::Misconfigured],
+            'unparsable' => ['not a dsn', \MultiFlexi\CredentialState::Misconfigured],
+            'sendmail' => ['sendmail://default', \MultiFlexi\CredentialState::Available],
+            'ip literal' => ['smtp://192.0.2.1:25', \MultiFlexi\CredentialState::Available],
+        ];
+    }
+
     public function testCheckAvailabilityDoesNotOpenSockets(): void
     {
-        $source = (string) file_get_contents((new \ReflectionClass(Mail::class))->getFileName());
+        $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+        $this->assertNotFalse($server, $errstr);
 
-        $this->assertDoesNotMatchRegularExpression('/\b(fsockopen|stream_socket_client|socket_connect)\s*\(/', $source);
+        try {
+            $address = stream_socket_get_name($server, false);
+            $this->assertNotFalse($address);
+            $mail = new Mail();
+            $mail->fieldsInternal()->getFieldByCode('MAIL_DSN')->setValue('smtp://'.$address);
+
+            for ($attempt = 0; $attempt < 3; ++$attempt) {
+                $this->assertSame(\MultiFlexi\CredentialState::Available, $mail->checkAvailability()->state);
+            }
+
+            $read = [$server];
+            $write = null;
+            $except = null;
+            $this->assertSame(0, stream_select($read, $write, $except, 0), 'Automatic availability checks must not connect to the SMTP server');
+        } finally {
+            fclose($server);
+        }
     }
 }

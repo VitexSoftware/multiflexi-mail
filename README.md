@@ -23,6 +23,23 @@ The web interface component displays:
 - Server banner and EHLO capabilities
 - Test message sending (sends to MAIL_FROM address)
 
+SMTP connection tests and test messages run only after clicking the corresponding
+test button. Opening the credential form does not contact the SMTP server or send
+mail.
+
+## Automatic Availability Checks
+
+Checks performed before jobs and during page rendering only parse MAIL_DSN and
+resolve its host in DNS. They never open an SMTP connection. Local transports
+(such as `sendmail://default`) do not require DNS resolution.
+
+An available result confirms configuration and DNS resolution, not SMTP
+authentication or delivery. Use the explicit UI tests to check the server.
+This avoids repeated empty TCP probes to mail providers (see incident #20887).
+
+After upgrading, install the rebuilt packages on the MultiFlexi server; existing
+installations keep the old probing behavior until upgraded.
+
 ## Installation
 
 ### From Debian packages
