@@ -77,6 +77,20 @@ class Mail extends \MultiFlexi\CredentialProtoType implements \MultiFlexi\creden
         return self::$logo;
     }
 
+    /**
+     * Offline availability check: validates the DSN and resolves the host.
+     *
+     * It deliberately opens NO network connection to the mail server. This
+     * check runs before every job and on every page render; it used to open a
+     * bare TCP connection to the SMTP port and close it at once. Pointed at a Microsoft 365
+     * MX (*.mail.protection.outlook.com, default port 25) that produced
+     * thousands of empty TCP sessions per day, which Microsoft treats as
+     * address harvesting and answered by blocking our whole IP range for
+     * Outlook.com delivery (Redmine spoje#20887). An empty connect also proves
+     * little: a real send is the only reliable test, and the job itself does
+     * that. Use the "Test SMTP connection" button in the credential form for
+     * an interactive, protocol-correct check (banner, EHLO, QUIT).
+     */
     #[\Override]
     public function checkAvailability(): \MultiFlexi\CredentialCheckResult
     {
@@ -100,23 +114,51 @@ class Mail extends \MultiFlexi\CredentialProtoType implements \MultiFlexi\creden
             );
         }
 
-        $host = $parsed['host'];
-        $port = (int) ($parsed['port'] ?? 25);
+        $scheme = strtolower((string) ($parsed['scheme'] ?? 'smtp'));
+        $host = trim((string) $parsed['host'], '[]');
 
-        // Host reachability only — avoid sending a test message as a health probe.
-        $socket = @fsockopen($host, $port, $errno, $errstr, 5.0);
+        // Local transports and Symfony's "default" placeholder host have nothing to resolve.
+        if (\in_array($scheme, ['sendmail', 'native', 'null'], true) || $host === 'default') {
+            return new \MultiFlexi\CredentialCheckResult(
+                \MultiFlexi\CredentialState::Available,
+                sprintf(_('Local mail transport %s configured (connection not tested)'), $scheme),
+                time(),
+                3600,
+            );
+        }
 
-        if ($socket === false) {
+        if (!self::hostResolves($host)) {
             return new \MultiFlexi\CredentialCheckResult(
                 \MultiFlexi\CredentialState::Unavailable,
-                sprintf(_('Cannot reach mail server %s:%d — %s'), $host, $port, $errstr),
+                sprintf(_('Mail server host %s does not resolve in DNS'), $host),
                 time(),
                 60,
             );
         }
 
-        fclose($socket);
+        return new \MultiFlexi\CredentialCheckResult(
+            \MultiFlexi\CredentialState::Available,
+            sprintf(_('DSN valid, host %s resolves (connection not tested)'), $host),
+            time(),
+            3600,
+        );
+    }
 
-        return new \MultiFlexi\CredentialCheckResult(\MultiFlexi\CredentialState::Available, '', time(), 300);
+    /**
+     * DNS-only reachability: an IP literal, an A/AAAA record or an MX record.
+     */
+    public static function hostResolves(string $host): bool
+    {
+        if (filter_var($host, \FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+
+        if (gethostbynamel($host) !== false) {
+            return true;
+        }
+
+        $records = @dns_get_record($host, \DNS_AAAA | \DNS_MX);
+
+        return \is_array($records) && $records !== [];
     }
 }

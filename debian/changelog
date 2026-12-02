@@ -1,4 +1,14 @@
-multiflexi-mail (2.1.0) UNRELEASED; urgency=medium
+multiflexi-mail (2.1.1) UNRELEASED; urgency=high
+
+  * Mail checkAvailability(): offline only (DSN parse + DNS), no SMTP
+    connection. Bare TCP connects to Microsoft 365 MX on every job got
+    our IP range blocked by Outlook.com (spoje#20887).
+  * Credential form: SMTP connection test and test message only on
+    explicit button click, no longer on every page render.
+
+ -- vitex <info@vitexsoftware.cz>  Wed, 02 Dec 2026 18:40:47 +0100
+
+multiflexi-mail (2.1.0) unstable; urgency=medium
 
   * Mail prototype: add checkAvailability() — parses MAIL_DSN, probes SMTP
     host:port via fsockopen (5 s timeout); no test message sent

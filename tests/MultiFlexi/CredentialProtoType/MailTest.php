@@ -22,17 +22,17 @@ class MailTest extends TestCase
 {
     public function testName(): void
     {
-        $this->assertNotEmpty(Mail::name());
+        $this->assertNotEmpty((new Mail())->name());
     }
 
     public function testDescription(): void
     {
-        $this->assertNotEmpty(Mail::description());
+        $this->assertNotEmpty((new Mail())->description());
     }
 
     public function testUuid(): void
     {
-        $uuid = Mail::uuid();
+        $uuid = (new Mail())->uuid();
         $this->assertMatchesRegularExpression(
             '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/',
             $uuid,
@@ -41,6 +41,41 @@ class MailTest extends TestCase
 
     public function testLogo(): void
     {
-        $this->assertSame('Mail.svg', Mail::logo());
+        $this->assertSame('Mail.svg', (new Mail())->logo());
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: \MultiFlexi\CredentialState}>
+     */
+    public static function offlineDsnProvider(): array
+    {
+        return [
+            'empty' => ['', \MultiFlexi\CredentialState::Misconfigured],
+            'unparsable' => ['not a dsn', \MultiFlexi\CredentialState::Misconfigured],
+            'sendmail' => ['sendmail://default', \MultiFlexi\CredentialState::Available],
+            'ip literal' => ['smtp://192.0.2.1:25', \MultiFlexi\CredentialState::Available],
+        ];
+    }
+
+    /**
+     * The check must stay offline: it never opens a connection to the mail
+     * server (Redmine spoje#20887), so these cases need no network at all.
+     *
+     * @dataProvider offlineDsnProvider
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('offlineDsnProvider')]
+    public function testCheckAvailabilityIsOffline(string $dsn, \MultiFlexi\CredentialState $expected): void
+    {
+        $mail = new Mail();
+        $mail->fieldsInternal()->getFieldByCode('MAIL_DSN')->setValue($dsn);
+
+        $this->assertSame($expected, $mail->checkAvailability()->state);
+    }
+
+    public function testCheckAvailabilityDoesNotOpenSockets(): void
+    {
+        $source = (string) file_get_contents((new \ReflectionClass(Mail::class))->getFileName());
+
+        $this->assertDoesNotMatchRegularExpression('/\b(fsockopen|stream_socket_client|socket_connect)\s*\(/', $source);
     }
 }

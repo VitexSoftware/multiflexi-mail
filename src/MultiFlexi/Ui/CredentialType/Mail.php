@@ -75,7 +75,26 @@ class Mail extends \MultiFlexi\Ui\CredentialFormHelperPrototype
         $infoPanel->addItem($infoList);
         $this->addItem($infoPanel);
 
-        // Test SMTP connection
+        // Network tests run only on explicit request, never on a plain page
+        // render: an automatic connect per render (and a test message per
+        // render) looks like harvesting/spam to big providers - see
+        // Redmine spoje#20887 and CredentialProtoType\Mail::checkAvailability().
+        $smtpTest = (string) \Ease\WebPage::getRequestValue('smtptest');
+
+        if ($smtpTest !== 'connect' && $smtpTest !== 'send') {
+            $buttons = new \Ease\Html\DivTag(null, ['class' => 'mb-2']);
+            $buttons->addItem(new \Ease\Html\ATag(self::urlWith('connect'), _('Test SMTP connection'), ['class' => 'btn btn-outline-secondary btn-sm me-2']));
+
+            if (!empty($from)) {
+                $buttons->addItem(new \Ease\Html\ATag(self::urlWith('send'), sprintf(_('Send test message to %s'), $from), ['class' => 'btn btn-outline-secondary btn-sm']));
+            }
+
+            $this->addItem($buttons);
+            parent::finalize();
+
+            return;
+        }
+
         $connectionResult = self::testSmtpConnection($parsed['host'], $parsed['port']);
 
         if ($connectionResult['success']) {
@@ -104,8 +123,8 @@ class Mail extends \MultiFlexi\Ui\CredentialFormHelperPrototype
                 $this->addItem($ehloPanel);
             }
 
-            // Attempt to send a test message
-            if (!empty($from)) {
+            // Send a test message only when explicitly asked to
+            if ($smtpTest === 'send' && !empty($from)) {
                 $testResult = self::sendTestMessage($dsn, $from);
 
                 if ($testResult['success']) {
@@ -119,7 +138,7 @@ class Mail extends \MultiFlexi\Ui\CredentialFormHelperPrototype
                         $testResult['message'],
                     )));
                 }
-            } else {
+            } elseif (empty($from)) {
                 $this->addItem(new \Ease\TWB4\Alert('info', _('Set MAIL_FROM to enable test message sending')));
             }
         } else {
@@ -318,6 +337,20 @@ JS;
     }
 
     /**
+     * Current page URL with the smtptest parameter set.
+     */
+    private static function urlWith(string $smtpTest): string
+    {
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        $parts = parse_url($uri);
+        $query = [];
+        parse_str($parts['query'] ?? '', $query);
+        $query['smtptest'] = $smtpTest;
+
+        return ($parts['path'] ?? '').'?'.http_build_query($query);
+    }
+
+    /**
      * Parse a Symfony Mailer DSN string.
      *
      * @return null|array{scheme: string, user: string, pass: string, host: string, port: int}
@@ -375,6 +408,7 @@ JS;
         $banner = trim((string) fgets($socket, 512));
 
         if (!str_starts_with($banner, '220')) {
+            fwrite($socket, "QUIT\r\n");
             fclose($socket);
 
             return [
